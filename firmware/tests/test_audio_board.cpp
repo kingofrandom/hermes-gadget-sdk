@@ -21,6 +21,9 @@ TEST("AUDIO-Board: codecs on the shared I2S and I2C buses, two microphones, no d
   CHECK(b.codec.speaker == hgp::SpeakerCodec::Es8311);
   CHECK(b.codec.mic == hgp::MicCodec::Es7210);
   CHECK_EQ(b.codec.es7210_mics, 0x03);  // MIC3 is the speaker loopback
+  // Loud enough for tap mode's voice detector after the wake word.
+  CHECK(b.codec.mic_gain_db == 30.0f);
+  CHECK(b.codec.vad_min_rms == 200.0f);
 }
 
 TEST("AUDIO-Board: the TCA9555 enables the amplifier and carries the three keys") {

@@ -1870,6 +1870,12 @@ BoardConfig make() {
   b.codec.speaker = SpeakerCodec::Es8311;
   b.codec.mic = MicCodec::Es7210;
   b.codec.es7210_mics = 0x03;  // MIC1 and MIC2. MIC3 is the playback reference and stays off.
+  // At the default 24 dB, a hands-free recording after the wake word heard no speech in six
+  // seconds of talking: the level sat under tap mode's 500 floor, as on the AMOLED-1.32's ES7210
+  // (speech ~170 RMS at 24 dB). The same remedy: 30 dB, and a floor of 200 (the noise estimate
+  // still raises the threshold in a loud room). The wake word's features normalize their gain.
+  b.codec.mic_gain_db = 30.0f;
+  b.codec.vad_min_rms = 200.0f;
   // TCA9555: register-compatible with the PCA9535 path. The amplifier stays enabled.
   b.expander_levels.enabled = true;
   b.expander_levels.addr = 0x20;
