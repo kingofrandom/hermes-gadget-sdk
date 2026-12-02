@@ -38,22 +38,14 @@ if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32p4")
     list(APPEND HG_RGB_REQUIRES esp_lcd_st7701 esp_lcd_panel_io_additions)
 endif()
 # The on-device wake word (CONFIG_HG_WAKE_WORD): the detector, TensorFlow's audio micro frontend
-# (vendored in drivers/third_party/microfrontend), TensorFlow Lite Micro, and the model named by
+# (components/microfrontend), TensorFlow Lite Micro, and the model named by
 # CONFIG_HG_WAKE_WORD_MODEL in wake_models/, embedded as wake_model.tflite. Its microWakeWord
-# manifest gives the phrase, cutoff, window and arena size.
+# manifest gives the phrase, cutoff, window and arena size, written to wake_model_config.h.
 set(HG_WAKE_SOURCES)
 set(HG_WAKE_REQUIRES)
 set(HG_WAKE_EMBED)
-set(HG_WAKE_INCLUDES)
 if(CONFIG_HG_WAKE_WORD)
-    set(_hg_mf "../../drivers/third_party/microfrontend/tensorflow/lite/experimental/microfrontend/lib")
-    foreach(_hg_f fft fft_util filterbank filterbank_util frontend frontend_util kiss_fft_int16 log_lut log_scale
-                  log_scale_util noise_reduction noise_reduction_util pcan_gain_control pcan_gain_control_util
-                  window window_util)
-        list(APPEND HG_WAKE_SOURCES "${_hg_mf}/${_hg_f}.cc")
-    endforeach()
     list(APPEND HG_WAKE_SOURCES "../../drivers/wake_detector.cpp")
-    list(APPEND HG_WAKE_INCLUDES "../../drivers/third_party/microfrontend" "../../drivers/third_party/microfrontend/kissfft")
     list(APPEND HG_WAKE_REQUIRES esp-tflite-micro)
     set(_hg_model "${CMAKE_CURRENT_LIST_DIR}/wake_models/${CONFIG_HG_WAKE_WORD_MODEL}")
     if(NOT EXISTS "${_hg_model}.tflite" OR NOT EXISTS "${_hg_model}.json")
@@ -81,6 +73,17 @@ if(CONFIG_HG_WAKE_WORD)
         set(HG_WAKE_CUTOFF 99)
     endif()
     configure_file("${_hg_model}.tflite" "${CMAKE_CURRENT_BINARY_DIR}/wake_model.tflite" COPYONLY)
+    # The phrase has spaces and quotes, which don't survive a -D on the compiler's command line.
+    string(REPLACE "\\" "\\\\" _hg_phrase_c "${HG_WAKE_PHRASE}")
+    string(REPLACE "\"" "\\\"" _hg_phrase_c "${_hg_phrase_c}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/wake_model_config.h.tmp"
+        "// Generated from wake_models/${CONFIG_HG_WAKE_WORD_MODEL}.json by main/CMakeLists.txt.\n"
+        "#pragma once\n"
+        "#define HG_WAKE_PHRASE \"${_hg_phrase_c}\"\n"
+        "#define HG_WAKE_CUTOFF ${HG_WAKE_CUTOFF}\n"
+        "#define HG_WAKE_WINDOW ${HG_WAKE_WINDOW}\n"
+        "#define HG_WAKE_ARENA ${HG_WAKE_ARENA}\n")
+    configure_file("${CMAKE_CURRENT_BINARY_DIR}/wake_model_config.h.tmp" "${CMAKE_CURRENT_BINARY_DIR}/wake_model_config.h" COPYONLY)
     list(APPEND HG_WAKE_EMBED "${CMAKE_CURRENT_BINARY_DIR}/wake_model.tflite")
     message(STATUS "Wake word: \"${HG_WAKE_PHRASE}\" (${CONFIG_HG_WAKE_WORD_MODEL}, cutoff ${HG_WAKE_CUTOFF}%, window ${HG_WAKE_WINDOW})")
 endif()
@@ -131,7 +134,7 @@ idf_component_register(
         "port_ws.cpp"
         "port_wake.cpp"
         ${HG_WAKE_SOURCES}
-    INCLUDE_DIRS "." "../../drivers" "${CMAKE_CURRENT_BINARY_DIR}" ${HG_WAKE_INCLUDES}
+    INCLUDE_DIRS "." "../../drivers" "${CMAKE_CURRENT_BINARY_DIR}"
     EMBED_FILES ${HG_WAKE_EMBED}
     REQUIRES core
     # "driver" pulls in GPIO, I2S, LEDC and SPI on every ESP-IDF 5.x release.
@@ -167,6 +170,8 @@ idf_component_register(
         esp_websocket_client
         # Empty unless CONFIG_HG_TAILNET (components/tailtiny).
         tailtiny
+        # Empty unless CONFIG_HG_WAKE_WORD (components/microfrontend).
+        microfrontend
 )
 
 # The firmware's own debug lines stay in the build, so the console's `log <tag> debug`
@@ -175,8 +180,4 @@ idf_component_register(
 target_compile_definitions(${COMPONENT_LIB} PRIVATE LOG_LOCAL_LEVEL=ESP_LOG_DEBUG)
 if(HG_RGB_REQUIRES)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE HG_RGB_PANEL=1)
-endif()
-if(CONFIG_HG_WAKE_WORD)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE "HG_WAKE_PHRASE=\"${HG_WAKE_PHRASE}\"" HG_WAKE_CUTOFF=${HG_WAKE_CUTOFF}
-                               HG_WAKE_WINDOW=${HG_WAKE_WINDOW} HG_WAKE_ARENA=${HG_WAKE_ARENA})
 endif()

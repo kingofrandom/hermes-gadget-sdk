@@ -25,6 +25,7 @@
 #include "tensorflow/lite/micro/micro_resource_variable.h"
 #include "tensorflow/lite/micro/schema/schema_generated.h"
 #include "wake_detector.hpp"
+#include "wake_model_config.h"  // generated: HG_WAKE_PHRASE, _CUTOFF, _WINDOW, _ARENA
 
 // The model, embedded by CMakeLists.txt as wake_model.tflite whatever its source name.
 extern const uint8_t kWakeModelStart[] asm("_binary_wake_model_tflite_start");
