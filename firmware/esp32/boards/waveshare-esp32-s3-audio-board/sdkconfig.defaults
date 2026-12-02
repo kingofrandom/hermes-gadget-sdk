@@ -17,6 +17,9 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # CONFIG_ESP_CONSOLE_UART_DEFAULT is not set
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_HG_BOARD_WS_ESP32S3_AUDIO_BOARD=y
+# 4 MB app slots (partitions-16mb.csv keeps the settings' offset, so Wi-Fi and pairing survive).
+# The wake word's TensorFlow Lite Micro and model take the image past the 2 MB slots.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-16mb.csv"
 
 # TCP windows for links with a long round trip (a phone hotspot).
 # docs/porting.md#network-buffers

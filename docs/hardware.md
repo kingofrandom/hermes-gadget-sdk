@@ -153,6 +153,8 @@ idf.py -B build-tailnet -p /dev/cu.usbmodem101 flash monitor
 
 The USB-C port is the S3's own USB Serial/JTAG, so flashing and the serial console (115200 baud) both use it. If the board doesn't enter download mode, hold BOOT while you plug it in.
 
+The profile uses `partitions-16mb.csv`, with 4 MB app slots: the wake word's TensorFlow Lite Micro and model take the image past the default 2 MB slots. The settings partition keeps its offset, so Wi-Fi, the Hermes address and pairing survive the change, but the new table only arrives over USB: a board still on the old table must be flashed over USB once before `hermes gadget update` can install a larger image.
+
 ### Wake word
 
 The profile builds in an on-device wake word (`CONFIG_HG_WAKE_WORD`): a [microWakeWord](https://github.com/kahrendt/microWakeWord) model run with TensorFlow Lite Micro, listening through the board's microphones. The phrase is heard on the board itself; nothing reaches Hermes until it is. Then the rising blip plays, and the board records until the speaker stops talking (about a second of silence), as a tap does in tap mode. If no one speaks within six seconds, the low note plays and nothing is sent.
