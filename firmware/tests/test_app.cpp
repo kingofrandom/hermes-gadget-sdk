@@ -11026,3 +11026,137 @@ TEST("interpret: an owner's notice and working-state phrase are gone when the mo
   CHECK(r.app.model().detail.find("bank") == std::string::npos);
   CHECK(r.app.model().body.find("bank") == std::string::npos);
 }
+
+// ---- Screenless boards: audio cues and volume keys (DeviceProfile::audio_cues, volume_keys) ----
+namespace {
+hg::DeviceProfile screenless_profile() {
+  hg::DeviceProfile p = Rig::profile("ws://hermes.local:8765/gadget");
+  p.audio_cues = true;
+  p.volume_keys = true;
+  p.has_scroll_buttons = true;
+  return p;
+}
+struct ScreenlessRig : Rig {
+  ScreenlessRig() : Rig(screenless_profile(), false) { hal.display = nullptr; }
+};
+}  // namespace
+
+TEST("audio cues: a TALK press plays a blip as the microphone opens, and another as the recording goes") {
+  ScreenlessRig r;
+  r.bring_online(true);
+  r.advance(50);
+  const size_t before = r.fake.spk_samples;
+  r.app.on_button(hg::Button::Talk, true);
+  CHECK(r.fake.mic_on);
+  const size_t after_listen = r.fake.spk_samples;
+  CHECK(after_listen > before);
+  r.advance(600);
+  r.app.on_button(hg::Button::Talk, false);
+  CHECK(!r.fake.mic_on);
+  CHECK(r.fake.spk_samples > after_listen);
+}
+
+TEST("audio cues: a press too short to send plays the low note and sends nothing") {
+  ScreenlessRig r;
+  r.bring_online(true);
+  r.advance(50);
+  r.app.on_button(hg::Button::Talk, true);
+  const size_t after_listen = r.fake.spk_samples;
+  r.advance(100);
+  r.app.on_button(hg::Button::Talk, false);
+  CHECK(r.fake.last("audio.cancel") != nullptr);
+  CHECK(r.fake.spk_samples > after_listen);
+}
+
+TEST("audio cues: TALK with Hermes out of reach plays the uh-oh instead of opening the microphone") {
+  ScreenlessRig r;
+  r.app.begin();
+  r.advance(1000);
+  const size_t before = r.fake.spk_samples;
+  r.app.on_button(hg::Button::Talk, true);
+  CHECK(!r.fake.mic_on);
+  CHECK(r.fake.spk_samples > before);
+}
+
+TEST("audio cues: off on a board with a screen, so other boards sound as before") {
+  Rig r;
+  r.bring_online(true);
+  r.advance(50);
+  const size_t before = r.fake.spk_samples;
+  r.app.on_button(hg::Button::Talk, true);
+  CHECK(r.fake.mic_on);
+  CHECK_EQ(r.fake.spk_samples, before);
+}
+
+TEST("audio cues: offline three minutes says so, hourly after, never at night") {
+  ScreenlessRig r;
+  r.fake.wall_ok = true;
+  r.fake.wall.year = 2026;
+  r.fake.wall.hour = 10;
+  r.app.begin();
+  r.advance(1000);
+  const size_t start = r.fake.spk_samples;
+  r.advance(2 * 60 * 1000);
+  CHECK_EQ(r.fake.spk_samples, start);  // a short outage says nothing
+  r.advance(60 * 1000 + 100);
+  const size_t first = r.fake.spk_samples;
+  CHECK(first > start);
+  r.fake.clock += 60u * 60u * 1000u;  // an hour on, still in the day
+  r.app.tick();
+  const size_t second = r.fake.spk_samples;
+  CHECK(second > first);
+  r.fake.wall.hour = 22;
+  r.fake.clock += 60u * 60u * 1000u;  // an hour on, at night
+  r.app.tick();
+  CHECK_EQ(r.fake.spk_samples, second);
+}
+
+TEST("audio cues: with no wall clock the offline cue plays once, never on a repeat") {
+  ScreenlessRig r;
+  r.app.begin();
+  r.advance(1000);
+  r.advance(3 * 60 * 1000 + 100);
+  const size_t first = r.fake.spk_samples;
+  CHECK(first > 0);
+  r.fake.clock += 60u * 60u * 1000u;
+  r.app.tick();
+  CHECK_EQ(r.fake.spk_samples, first);
+}
+
+TEST("audio cues: Hermes back after an offline cue plays the rising chime; a short blip says nothing") {
+  ScreenlessRig r;
+  r.app.begin();
+  r.advance(1000);
+  r.advance(3 * 60 * 1000 + 100);
+  const size_t offline = r.fake.spk_samples;
+  CHECK(offline > 0);
+  r.app.on_network(true, "test-wifi");
+  r.advance(1000);
+  r.app.on_transport_open();
+  r.server(R"({"type":"challenge","nonce":"bm9uY2U=","enrolled":false})");
+  r.server(R"({"type":"welcome","session":"s1","heartbeat_s":20,"paired":true})");
+  r.advance(20);
+  CHECK(r.fake.spk_samples > offline);
+
+  ScreenlessRig quick;  // online at once: no outage long enough to mention, no chime
+  quick.bring_online(true);
+  quick.advance(100);
+  CHECK_EQ(quick.fake.spk_samples, size_t(0));
+}
+
+TEST("volume keys: UP and DOWN step the volume by ten, save it, tick, and never reach silence") {
+  ScreenlessRig r;
+  r.bring_online(true);
+  r.advance(50);
+  r.app.on_button(hg::Button::Up, true);
+  r.app.on_button(hg::Button::Up, false);
+  CHECK_EQ(r.fake.volume, 80);
+  CHECK(r.fake.kv["volume"] == "80");
+  CHECK(r.fake.spk_samples > 0);
+  for (int i = 0; i < 12; ++i) {
+    r.app.on_button(hg::Button::Down, true);
+    r.app.on_button(hg::Button::Down, false);
+  }
+  CHECK_EQ(r.fake.volume, 10);
+  CHECK(r.fake.kv["volume"] == "10");
+}

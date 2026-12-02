@@ -173,6 +173,12 @@ void tca9554_backlight(uint8_t percent) {
   }
 }
 
+bool expander_read_inputs(uint16_t& value) {
+  if (!g_levels || !g_pca9535) return false;
+  constexpr uint8_t kPca9535Input = 0;
+  return pca9535_read(g_levels, kPca9535Input, value);
+}
+
 bool expander_power_off() {
   if (!g_levels || !g_pca9535 || !g_power_hold) return false;
   uint16_t output = 0;

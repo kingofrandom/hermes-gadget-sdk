@@ -1935,6 +1935,7 @@ void App::on_button(Button button, bool pressed, bool touch) {
         }
         if (!can_talk()) {
           set_hint_flash(tr(phase_ == Phase::Online ? i18n::Msg::ApprovePairingFirst : i18n::Msg::NotConnected));
+          cue(Cue::NotConnected);
           return;
         }
         if (prompt_showing()) {
@@ -1947,6 +1948,7 @@ void App::on_button(Button button, bool pressed, bool touch) {
       } else if (mode_ == Mode::Listening && !hands_free_) {
         if (now() - mode_since_ < kMinUtteranceMs) {
           cancel_listening("too short");
+          cue(Cue::TooShort);
           set_hint_flash(profile_.touch_screen && touch_talk_ ? std::string(tr(i18n::Msg::HoldScreenWhileSpeaking))
                                                : tr(i18n::Msg::HoldButtonWhileSpeaking, {control(profile_.talk_label)}));
         } else {
@@ -1990,6 +1992,10 @@ void App::on_button(Button button, bool pressed, bool touch) {
       if (!pressed) break;
       if (choice_showing()) choice_move(button == Button::Up ? -1 : +1, false);
       if (prompt_showing()) break;
+      if (profile_.volume_keys && !choice_showing()) {
+        step_volume(button == Button::Up ? +1 : -1);
+        break;
+      }
       if (show_reply_text()) return;
       // DOWN on the Ready screen opens the widgets, and the two page them; UP there still
       // brings the last reply back.
@@ -2055,6 +2061,7 @@ void App::start_listening(bool hands_free) {
   status_.clear();
   user_echo_.clear();
   scroll_ = -1;
+  cue(Cue::Listen);
 }
 
 size_t App::mic_frame_samples() const {
@@ -2074,6 +2081,7 @@ void App::send_mic_frame() {
 void App::finish_listening() {
   talk_key_armed_ = false;  // a recording on its way to Hermes is not one a second press can take back
   if (hal_.mic) hal_.mic->stop();
+  cue(Cue::Sent);
   if (rec_on_) {
     // audio.end goes once the link has taken all of the recording (pump_recording).
     rec_done_ = true;
@@ -2122,6 +2130,7 @@ void App::finish_listening() {
 void App::end_held_recording() {
   if (profile_.drop_silent_recordings && vad_.heard_ms() >= Vad::kMinSpeechMs && !vad_.spoke()) {
     cancel_listening("no speech");
+    cue(Cue::TooShort);
     set_hint_flash(tr(i18n::Msg::DidntHearAnything));
     return;
   }
@@ -2669,6 +2678,7 @@ void App::tick() {
   power_tick();
   motion_tick();
   clock_tick();
+  cues_tick();
   settings_tick();
   camera_tick();
   phone_tick();

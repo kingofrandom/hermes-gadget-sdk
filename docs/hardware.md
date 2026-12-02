@@ -103,6 +103,65 @@ The USB-C port is the S3's own USB Serial/JTAG, so flashing and the serial conso
 4. **Speaker:** replies are clear and loud enough (`set volume 80`); no hiss between replies.
 5. **Buttons:** BOOT holds to talk, PLUS cancels, and holding PLUS for 2 s starts a new conversation.
 
+## Waveshare ESP32-S3-AUDIO-Board
+
+Board option `waveshare-esp32-s3-audio-board`, for Waveshare's round, screenless ESP32-S3-AUDIO-Board: an ESP32-S3R8 (8 MB octal PSRAM) with 16 MB flash, an ES8311 DAC and an ES7210 microphone ADC with two microphones, a speaker amplifier with a connector for a 4–8 Ω speaker, a TCA9555 16-bit I/O expander and seven WS2812 LEDs. **Experimental:** its board factory and audio cues have host tests, but it has not been run on a board yet and no physical report has been recorded.
+
+| Part | Chip | Connection |
+|---|---|---|
+| Speaker DAC | ES8311 | I2C 0x18; I2S MCLK 12, BCLK 13, WS 14, DOUT 16 |
+| Microphones | ES7210 | I2C 0x40; I2S DIN 15 (shares the bus above), MIC1 + MIC2. MIC3 is the speaker loopback and stays off |
+| I/O expander | TCA9555 | I2C 0x20. P1.0 (EXIO8) amplifier enable, active high; P1.1–P1.3 (EXIO9–11) the keys, active low with 10k pull-ups |
+| I2C bus | | SDA 11, SCL 10, 400 kHz |
+| Keys | | TALK = KEY2, the middle key (EXIO10); volume down = KEY1 (EXIO9); volume up = KEY3 (EXIO11); CANCEL = BOOT (GPIO 0) |
+| LEDs | WS2812 ×7 | GPIO 38; not driven by this profile |
+
+The expander bits follow Waveshare's demo code (`Audio_ES8311.cpp` drives EXIO8; `Button_Driver.cpp` reads EXIO9–11). The TCA9555 has the PCA9535's registers, so the profile uses the PCA9535 path of `ExpanderLevelConfig` to hold the amplifier on from boot, and `ExpanderButtonConfig` to read the keys: one two-byte read of the input ports every poll, about every 10 ms.
+
+**No screen.** With `audio_cues` the board plays short tones where a screen would show state, and with `volume_keys` the outer keys set the volume:
+
+| Sound | Means |
+|---|---|
+| Rising blip | The microphone is open: speak while holding the middle key |
+| One lower blip | Released: the recording went to Hermes |
+| Low note | The press was too short; nothing was sent |
+| Falling "uh-oh" (C5–G4) | Hermes can't be reached. At once for a middle-key press; after 3 minutes offline (twice), then every hour, never from 21:00 to 08:00 local time |
+| Rising three-note chime | Hermes is back, after an offline "uh-oh" |
+| Tick | The volume changed (steps of 10%, never below 10%) |
+
+The night-time rule needs the clock: the board syncs it over SNTP once on Wi-Fi, and `set timezone <POSIX TZ>` sets the local zone (for US Central, `set timezone CST6CDT,M3.2.0,M11.1.0`). Without a synced clock the offline "uh-oh" plays once per outage and doesn't repeat.
+
+There is no wake word: hold the middle key to talk. BOOT, at the board's edge, is CANCEL and stays reachable from the USB side of an enclosure; holding KEY2 and BOOT together for a second opens the settings menu, which has nothing to show on this board, so press BOOT again to leave it.
+
+**Pairing without a screen.** The pairing code can't be read off the board. Either run `hermes gadget pair` on the Hermes host, which lists the waiting device, or add the device id (from `status` on the [USB console](setup-board.md#manage-an-existing-gadget)) to `GADGET_ALLOWED_USERS`, keeping `unauthorized_dm_behavior: pair` ([pairing](hermes-integration.md#pairing)).
+
+**Build and flash it** with PlatformIO (`pio run -e waveshare-esp32-s3-audio-board -t upload -t monitor`) or with `idf.py`:
+
+```bash
+cd firmware/esp32
+idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;boards/waveshare-esp32-s3-audio-board/sdkconfig.defaults" build
+idf.py -p /dev/cu.usbmodem101 flash monitor
+```
+
+To have the board join your Tailscale tailnet itself ([tailnet.md](tailnet.md)), build locally with the tailnet lines added; this build is not part of a release:
+
+```bash
+cd firmware/esp32
+idf.py -B build-tailnet -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;boards/waveshare-esp32-s3-audio-board/sdkconfig.defaults;boards/waveshare-esp32-s3-audio-board/tailnet.defaults" build
+idf.py -B build-tailnet -p /dev/cu.usbmodem101 flash monitor
+```
+
+The USB-C port is the S3's own USB Serial/JTAG, so flashing and the serial console (115200 baud) both use it. If the board doesn't enter download mode, hold BOOT while you plug it in.
+
+### First flash: what to check
+
+1. **Boot log:** `PCA9535 0x20 levels ready (high 0x0100 low 0x0000)`, `codecs: speaker ready, microphones ready`, and in `diag` an `i2c` list with `0x18` (ES8311), `0x20` (TCA9555) and `0x40` (ES7210).
+2. **Speaker:** with no network yet, press the middle key: the falling "uh-oh" plays. Silence here first suspects the amplifier enable (EXIO8): check the log line above shows `high 0x0100`.
+3. **Keys:** KEY1 and KEY3 tick and change `get volume` by 10; BOOT cancels. If a key does nothing, the bit numbering is the first suspect: Waveshare's EXIO numbers are taken as expander bits 0–15 here, P0 in the low byte.
+4. **Microphone:** once paired, hold the middle key and speak: the rising blip plays, and Hermes's transcript is right. The ES7210 runs in I2S standard mode with MIC1 + MIC2, as on the LCD-1.54. If the capture is silent or wrong, Waveshare's demo drives the ADC in TDM mode (4 slots), which is the first thing to try.
+5. **Offline cue:** unplug the router or stop the Hermes gateway for 3 minutes in the daytime: the "uh-oh" plays twice; on reconnecting, the chime plays.
+6. **Speaker level:** replies are clear at `set volume 70` with the speaker you fit; no hiss between replies. The amplifier stays enabled, so listen for idle hiss with the speaker in its enclosure.
+
 ## Waveshare ESP32-S3-Touch-LCD-1.83
 
 Board option `waveshare-touch-lcd-183`, for the Waveshare ESP32-S3-Touch-LCD-1.83 (SKUs 32790 and 32791; the `-EN` SKU is the same hardware): an ESP32-S3R8 with 16 MB flash and 8 MB octal PSRAM, a 1.83" 240×284 ST7789P panel over SPI, a CST816D touchscreen, an ES8311 speaker codec, an ES7210 microphone ADC, an AXP2101 power manager, a QMI8658 IMU, a PCF85063 RTC and a TF card slot. This port is experimental. It has not been run on a board.

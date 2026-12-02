@@ -627,7 +627,7 @@ extern "C" void app_main(void) {
   if (hal.display == &g_display) hal.display = &g_compose;
   parts.key = keyboard;
 #endif
-  g_buttons.begin(board.buttons);
+  g_buttons.begin(board.buttons, board.expander_buttons);
   hgp::diag::set_parts(parts);
   hgp::diag::log_boot_summary();
 
@@ -667,10 +667,14 @@ extern "C" void app_main(void) {
 #endif
   profile.default_server_url = CONFIG_HG_DEFAULT_SERVER_URL;
   profile.default_access_token = CONFIG_HG_DEFAULT_ACCESS_TOKEN;
-  profile.has_cancel_button = board.buttons.cancel >= 0 || touch;
-  profile.has_scroll_buttons = (board.buttons.up >= 0 && board.buttons.down >= 0) || board.encoder.a >= 0;
-  profile.wake_key = board.buttons.talk >= 0 || board.axp_power_key || board.pwr_key.enabled;
-  profile.talk_key = board.buttons.talk >= 0;
+  const auto& xb = board.expander_buttons;
+  profile.has_cancel_button = board.buttons.cancel >= 0 || xb.cancel >= 0 || touch;
+  profile.has_scroll_buttons = (board.buttons.up >= 0 && board.buttons.down >= 0) || (xb.up >= 0 && xb.down >= 0) ||
+                               board.encoder.a >= 0;
+  profile.wake_key = board.buttons.talk >= 0 || xb.talk >= 0 || board.axp_power_key || board.pwr_key.enabled;
+  profile.talk_key = board.buttons.talk >= 0 || xb.talk >= 0;
+  profile.audio_cues = board.audio_cues;
+  profile.volume_keys = board.volume_keys;
   profile.talk_label = board.talk_label;
   profile.cancel_label = board.cancel_label;
 #if CONFIG_HG_BOARD_CARDPUTER_ADV
@@ -713,7 +717,7 @@ extern "C" void app_main(void) {
     if (key == "wifi_ssid" || key == "wifi_pass") app.close_wifi_setup();
     if (key == "wifi_ssid" || key == "wifi_pass" || key == "wifi_nets") g_wifi.networks_changed();
     if (key == "touch_cancel") apply_touch_cancel();
-    if (key == "clock") g_time.set_wanted(app.clock_enabled());
+    if (key == "clock") g_time.set_wanted(hgp::board_config().audio_cues || app.clock_enabled());
     if (key == "timezone") g_time.apply_timezone(g_storage);
 #if !CONFIG_HG_BOARD_ESP32_CYD
     if (key == "touch_wake") g_touch.set_wakes(app.touch_wake());
@@ -772,7 +776,8 @@ extern "C" void app_main(void) {
 #if !CONFIG_HG_BOARD_ESP32_CYD
   g_touch.set_wakes(app.touch_wake());
 #endif
-  g_time.set_wanted(app.clock_enabled());  // SNTP only while the clock face is on
+  // SNTP only while the clock face is on, or always on a board that keeps quiet at night by it.
+  g_time.set_wanted(board.audio_cues || app.clock_enabled());
   hgp::console::begin();
 
 #if !CONFIG_HG_BOARD_ESP32_CYD

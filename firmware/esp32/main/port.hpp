@@ -475,6 +475,9 @@ void tca9554_backlight(uint8_t percent);
 // Drives ExpanderLevelConfig::power_hold low (a PCA9535 board's battery supply latch).
 // False when no latch was configured or the write failed.
 bool expander_power_off();
+// Both input ports of the PCA9535/TCA9555 that tca9554_levels_begin set up (P0 in the
+// low byte). False when there is no such expander or the read failed.
+bool expander_read_inputs(uint16_t& value);
 
 namespace i2c {
 // The board's shared I2C master bus (created on first use).
@@ -842,17 +845,21 @@ class LatchPower final : public hg::Power {
 
 class Buttons {
  public:
-  void begin(const ButtonConfig& cfg);
+  void begin(const ButtonConfig& cfg, const ExpanderButtonConfig& expander = {});
   void poll(hg::App& app);  // call every ~10 ms from the app task
 
  private:
   struct Button {
     int gpio = -1;
+    int8_t expander_bit = -1;  // a bit of the 16-bit levels expander instead of a GPIO
     hg::Button id = hg::Button::Talk;
     bool pressed = false;
     uint8_t stable = 0;
   };
+  static void debounce(Button& b, bool down, hg::App& app);
   Button buttons_[4];
+  Button expander_[4];
+  bool any_expander_ = false;
 };
 
 // Over-the-air updates into the other app slot of partitions.csv. A new image

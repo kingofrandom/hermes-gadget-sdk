@@ -1,0 +1,9 @@
+# Tailnet (docs/hardware-validation.md#tailnet). Layered on sdkconfig.defaults for a
+# local build only (docs/hardware.md#waveshare-esp32-s3-audio-board); not released.
+CONFIG_HG_TAILNET=y
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_SO_RCVBUF=y
+# Internal RAM: the relay's always-open TLS buffers in PSRAM.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# The relay's TLS handshake on core 1.
+CONFIG_ML_TASK_DERP_CORE=1

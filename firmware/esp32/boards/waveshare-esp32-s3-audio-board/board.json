@@ -1,0 +1,6 @@
+{
+  "title": "Waveshare ESP32-S3-AUDIO-Board",
+  "summary": "No screen: two microphones, a speaker connector and three keys. Tones say when it is listening. Experimental.",
+  "docs": "docs/hardware.md#waveshare-esp32-s3-audio-board",
+  "ready_made": true
+}

@@ -86,6 +86,16 @@ struct DeviceProfile {
   // The board has a microSD slot the port logs to (the `sd_log` setting).
   // Boards without one hide the setting; the port's SdLogger stays off.
   bool sd_log = false;
+  // A board with no display: short tones say what the screen would show. A rising blip when
+  // the microphone opens, a lower one when the recording goes, a low note for a press too short
+  // to send, and a falling "uh-oh" when Hermes can't be reached: at once for a TALK press, then
+  // after kOfflineFirstCueMs offline and every kOfflineRepeatMs, never between kQuietFromHour and
+  // kQuietUntilHour by the port's wall clock (only once when it has none). A rising chime says
+  // Hermes is back after an offline cue. Off for boards with a screen.
+  bool audio_cues = false;
+  // UP and DOWN step the speaker volume by kVolumeStep, with a blip at the new level, instead
+  // of scrolling a reply (a board with no screen to scroll). Questions and menus keep them.
+  bool volume_keys = false;
   // Faces in colour too: begin() takes px*px*2 bytes for one (72 KB at 192 px) from this, and free()
   // releases them. Without it, or when it returns null, the board offers one-colour faces.
   void* (*colour_face_alloc)(size_t) = nullptr;
@@ -724,6 +734,15 @@ class App {
   // A short local sound (hg/tones.hpp), only into a quiet speaker: never over Hermes,
   // an open microphone, the alarm or a gadget lying face down.
   bool play_tones(const Tone* tones, size_t count);  // false when the speaker is not free
+  // DeviceProfile::audio_cues (app_cues.cpp).
+  enum class Cue : uint8_t { Listen, Sent, TooShort, NotConnected, Offline, Online, Volume };
+  void cue(Cue c);
+  void cues_tick();
+  bool quiet_hours() const;
+  void step_volume(int dir);  // DeviceProfile::volume_keys: +1 up, -1 down, by kVolumeStep
+  bool offline_tracking_ = false;  // can't talk to Hermes since offline_since_
+  bool offline_cued_ = false;      // an offline cue played this outage: say when it ends
+  uint32_t offline_next_cue_ = 0;
   // The `charging_notice` setting: plugging in lights the screen with the level for a moment.
   bool charging_notice_enabled_ = true;
   bool charging_sound_ = false;           // the `charging_sound` setting: plugging in chirps

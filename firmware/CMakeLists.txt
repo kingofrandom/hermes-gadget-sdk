@@ -43,6 +43,14 @@ if(HG_BUILD_TESTS)
   endif()
   add_test(NAME hg_cores3_board_tests COMMAND hg_cores3_board_tests)
 
+  # The Waveshare ESP32-S3-AUDIO-Board's real board factory: pins, expander bits, screenless flags.
+  add_executable(hg_audio_board_tests tests/main.cpp tests/test_audio_board.cpp esp32/main/board.cpp)
+  target_include_directories(hg_audio_board_tests PRIVATE tests/audio_board esp32/main drivers)
+  if(MSVC)
+    target_compile_options(hg_audio_board_tests PRIVATE /utf-8)
+  endif()
+  add_test(NAME hg_audio_board_tests COMMAND hg_audio_board_tests)
+
   # The CJK font's tests, against a core built with it (docs/cjk.md), whatever HG_CJK_FONT says.
   hg_core_library(hg_core_cjk ON)
   add_executable(hg_cjk_tests tests/main.cpp tests/test_cjk.cpp)

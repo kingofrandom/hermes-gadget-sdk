@@ -317,6 +317,13 @@ struct ButtonConfig {
   int talk = -1, cancel = -1, up = -1, down = -1;  // active-low GPIOs, -1 = absent
 };
 
+// Keys read from the inputs of the 16-bit expander that ExpanderLevelConfig drives
+// (`pca9535 = true`; a TCA9555 has the same registers). Each is a bit 0-15 of the
+// expander, P0 in the low byte, active low; -1 = absent. Polled with the GPIO buttons.
+struct ExpanderButtonConfig {
+  int8_t talk = -1, cancel = -1, up = -1, down = -1;
+};
+
 // A quadrature rotary encoder on two GPIOs. Each detent is an Up or Down press.
 struct EncoderConfig {
   int a = -1, b = -1;  // -1 = absent
@@ -364,6 +371,7 @@ struct BoardConfig {
   I2sSpeakerConfig speaker;
   P4SpeakerConfig p4_speaker;
   ButtonConfig buttons;
+  ExpanderButtonConfig expander_buttons;
   EncoderConfig encoder;
   AmoledConfig amoled;
   I2cBusConfig i2c;
@@ -407,6 +415,12 @@ struct BoardConfig {
   int speaker_dac = -1;
   const char* talk_label = "TALK";
   const char* cancel_label = "CANCEL";
+  // A board with no display: short tones stand in for what the screen would show
+  // (listening, sent, not connected, offline), and the clock syncs over SNTP so
+  // the offline reminder can keep quiet at night (hg::DeviceProfile::audio_cues).
+  bool audio_cues = false;
+  // UP and DOWN step the speaker volume instead of scrolling (hg::DeviceProfile::volume_keys).
+  bool volume_keys = false;
 };
 
 // GPIO held high to power the panel's peripheral rail. Boards without one

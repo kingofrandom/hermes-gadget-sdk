@@ -78,6 +78,8 @@ namespace {
 #define HG_BOARD_NAME "esp32-s3-touch-lcd-147"
 #elif CONFIG_HG_BOARD_WS_ESP32S3_TOUCH_LCD_183
 #define HG_BOARD_NAME "waveshare-esp32-s3-touch-lcd-1.83"
+#elif CONFIG_HG_BOARD_WS_ESP32S3_AUDIO_BOARD
+#define HG_BOARD_NAME "waveshare-esp32-s3-audio-board"
 #elif CONFIG_HG_BOARD_ESP32_CYD
 #define HG_BOARD_NAME "esp32-2432s028-cyd"
 #else
@@ -1842,6 +1844,50 @@ BoardConfig make() {
 #endif
   b.buttons = {CONFIG_HG_BTN_TALK, CONFIG_HG_BTN_CANCEL, CONFIG_HG_BTN_UP, CONFIG_HG_BTN_DOWN};
   b.status_led = CONFIG_HG_STATUS_LED;
+  return b;
+}
+#elif CONFIG_HG_BOARD_WS_ESP32S3_AUDIO_BOARD
+// Waveshare ESP32-S3-AUDIO-Board: ESP32-S3R8 (8 MB octal PSRAM), 16 MB flash, no
+// display. ES8311 speaker DAC and ES7210 microphone ADC (two microphones, MIC3 the
+// speaker loopback) on one duplex I2S bus; a TCA9555 16-bit expander at 0x20 drives
+// the amplifier enable (P1.0, active high) and reads the three front keys (P1.1-P1.3,
+// active low, 10k pull-ups); seven WS2812 LEDs on GPIO 38 (not driven here).
+// Pins: docs/hardware.md#waveshare-esp32-s3-audio-board. Expander bits cross-checked
+// against Waveshare's Audio_ES8311.cpp (EXIO8) and Button_Driver.cpp (EXIO9-11).
+// Screenless: tones stand in for the screen (audio_cues) and the outer keys set the
+// volume (volume_keys).
+BoardConfig make() {
+  BoardConfig b{};
+  b.name = kBoardName;
+  b.i2c = {11, 10, 400000};
+  b.codec.enabled = true;
+  b.codec.mclk = 12;
+  b.codec.bclk = 13;
+  b.codec.ws = 14;
+  b.codec.din = 15;   // ES7210 -> ESP32
+  b.codec.dout = 16;  // ESP32 -> ES8311
+  b.codec.pa = -1;    // the amplifier enable is on the expander (startup_high below)
+  b.codec.speaker = SpeakerCodec::Es8311;
+  b.codec.mic = MicCodec::Es7210;
+  b.codec.es7210_mics = 0x03;  // MIC1 and MIC2. MIC3 is the playback reference and stays off.
+  // TCA9555: register-compatible with the PCA9535 path. The amplifier stays enabled.
+  b.expander_levels.enabled = true;
+  b.expander_levels.addr = 0x20;
+  b.expander_levels.pca9535 = true;
+  b.expander_levels.startup_high = 1u << 8;  // P1.0 = EXIO8, PA_EN
+  // KEY2, the middle key, is TALK; KEY1 and KEY3 are volume down and up.
+  b.expander_buttons.talk = 10;  // P1.2 = EXIO10
+  b.expander_buttons.down = 9;   // P1.1 = EXIO9
+  b.expander_buttons.up = 11;    // P1.3 = EXIO11
+  // BOOT, on the board's edge and out of reach inside an enclosure, is CANCEL.
+  b.buttons = {-1, 0, -1, -1};
+  b.talk_label = "KEY2";
+  b.cancel_label = "BOOT";
+  b.audio_cues = true;
+  b.volume_keys = true;
+#if CONFIG_HG_TAILNET
+  b.tailnet = true;  // only in a local build with tailnet.defaults (docs/tailnet.md)
+#endif
   return b;
 }
 #else

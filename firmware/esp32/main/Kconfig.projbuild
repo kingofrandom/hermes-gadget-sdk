@@ -117,6 +117,9 @@ menu "Hermes Gadget"
             depends on IDF_TARGET_ESP32S3
         config HG_BOARD_WS_ESP32S3_LCD_154
             bool "Waveshare ESP32-S3-LCD-1.54 (ST7789 240x240, ES8311 + ES7210 codecs)"
+        config HG_BOARD_WS_ESP32S3_AUDIO_BOARD
+            bool "Waveshare ESP32-S3-AUDIO-Board (experimental, no display, ES8311 + ES7210, TCA9555 keys)"
+            depends on IDF_TARGET_ESP32S3
         config HG_BOARD_WS_ESP32S3_TOUCH_LCD_183
             bool "Waveshare ESP32-S3-Touch-LCD-1.83 (experimental, ST7789 240x284, CST816D, ES8311 + ES7210)"
         config HG_BOARD_WS_ESP32S3_TOUCH_LCD_185C_V2
