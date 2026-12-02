@@ -265,6 +265,12 @@ void App::load_settings() {
   touch_talk_ = !profile_.talk_key || setting("touch_talk", "on") != "off";
   wifi_deep_sleep_ = setting("wifi_deep_sleep", "on") != "off";
   animation_ = setting("animation", "on") != "off";
+  wake_enabled_ = setting("wake_word", "on") != "off";
+  {
+    const int c = std::atoi(setting("wake_cutoff", "0").c_str());
+    wake_cutoff_ = static_cast<uint8_t>(c >= 50 && c <= 99 ? c : 0);
+    if (hal_.wake) hal_.wake->set_cutoff(wake_cutoff_);
+  }
   sd_log_ = setting("sd_log", "off") == "on";
   {
     const int grid = std::atoi(setting("profile_grid", "9").c_str());
@@ -331,6 +337,7 @@ void App::begin() {
     };
     add_action(std::move(vol));
   }
+  wake_actions();
   if (hal_.display && hal_.display->info().has_backlight) {
     Action bl;
     bl.name = "screen.brightness";
@@ -2329,6 +2336,7 @@ void App::on_mic_samples(const int16_t* samples, size_t count) {
       update_model();
     } else if (r == Vad::Result::NoSpeech) {
       cancel_listening("no speech");
+      cue(Cue::TooShort);
       set_hint_flash(tr(i18n::Msg::DidntHearAnything));
       update_model();
     }
@@ -2679,6 +2687,7 @@ void App::tick() {
   motion_tick();
   clock_tick();
   cues_tick();
+  wake_tick();
   settings_tick();
   camera_tick();
   phone_tick();
@@ -3319,6 +3328,12 @@ json::Value App::status_value() const {
     if (!tunnel_detail_.empty()) tn.set("detail", tunnel_detail_);
     s.set("tailnet", tn);
   }
+  if (hal_.wake) {
+    json::Value wk = json::Value::object();
+    wk.set("phrase", hal_.wake->phrase()).set("on", wake_enabled_).set("listening", wake_listening_)
+        .set("cutoff", static_cast<int>(hal_.wake->cutoff()));
+    s.set("wake_word", wk);
+  }
   s.set("display_sleeping", display_sleeping_);
   if (can_sleep_face_down()) s.set("face_down", face_down_);
   // The language the screen is in, and whether it follows Hermes's (`language` auto).
@@ -3393,6 +3408,7 @@ bool App::known_setting(std::string_view key) const {
       if (key == k) return true;
     }
   }
+  if (hal_.wake && (key == "wake_word" || key == "wake_cutoff")) return true;
   return false;
 }
 
@@ -3507,6 +3523,12 @@ std::string App::console(std::string_view raw) {
       return "@error animation must be on or off";
     if (key == "sd_log" && !value.empty() && value != "on" && value != "off")
       return "@error sd_log must be on or off";
+    if (key == "wake_word" && !value.empty() && value != "on" && value != "off")
+      return "@error wake_word must be on or off";
+    if (key == "wake_cutoff" && !value.empty() &&
+        (value.size() > 2 || value.find_first_not_of("0123456789") != std::string::npos ||
+         (std::atoi(value.c_str()) != 0 && (std::atoi(value.c_str()) < 50 || std::atoi(value.c_str()) > 99))))
+      return "@error wake_cutoff must be 0 (the default) or 50..99";
     if (key == "profile_grid" && !value.empty() && value != "4" && value != "6" && value != "9" && value != "16")
       return "@error profile_grid must be 4, 6, 9 or 16";
     if (key == "clock" && !value.empty() &&

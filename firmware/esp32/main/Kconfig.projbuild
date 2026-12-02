@@ -47,6 +47,28 @@ menu "Hermes Gadget"
             Adds about 108 KB of flash on the AMOLED-1.75C. Off on every
             board and in release images. docs/tailnet.md
 
+    config HG_WAKE_WORD
+        bool "On-device wake word (experimental)"
+        default n
+        depends on SPIRAM && IDF_TARGET_ESP32S3
+        help
+            Listens for a spoken phrase with a microWakeWord model run by
+            TensorFlow Lite Micro (esp-tflite-micro), and starts a hands-free
+            recording when it hears it. Needs a board with codec microphones
+            and PSRAM. Adds TensorFlow Lite Micro and the model to the image;
+            uses about 35 KB of internal RAM and part of one core while
+            listening. `set wake_word off` turns it off and `set wake_cutoff`
+            changes how easily it wakes. docs/hardware.md#wake-word
+
+    config HG_WAKE_WORD_MODEL
+        string "Wake word model"
+        default "okay_nabu"
+        depends on HG_WAKE_WORD
+        help
+            The model's name in main/wake_models/: <name>.tflite and its
+            microWakeWord manifest <name>.json, which gives the phrase, the
+            detection cutoff, the sliding window and the arena size.
+
     config HG_FRAME_STATS
         bool "Time every frame from boot"
         default n

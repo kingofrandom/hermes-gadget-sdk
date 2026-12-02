@@ -24,3 +24,9 @@ CONFIG_LWIP_TCP_WND_DEFAULT=32768
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# On-device wake word (docs/hardware.md#wake-word). The stock "Okay Nabu" model until a
+# custom one is trained: put <name>.tflite and <name>.json in main/wake_models/ and set
+# CONFIG_HG_WAKE_WORD_MODEL to <name>.
+CONFIG_HG_WAKE_WORD=y
+CONFIG_HG_WAKE_WORD_MODEL="okay_nabu"

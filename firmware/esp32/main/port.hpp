@@ -76,7 +76,8 @@ namespace hgp {
 // Events
 
 enum class EventType : uint8_t { NetUp, NetDown, WsOpen, WsText, WsBinary, WsClosed, Mic, Console, Touch, Key,
-                                 WifiStarted, WifiDisconnected, WifiProvision, WifiScanDone, Encoder, Phone, TimeSynced };
+                                 WifiStarted, WifiDisconnected, WifiProvision, WifiScanDone, Encoder, Phone, TimeSynced,
+                                 WakeWord };
 
 // Payload of Phone events (posted by the Bluetooth host task).
 struct PhoneSample {
@@ -525,6 +526,11 @@ class CodecMic final : public hg::AudioIn {
   bool begin(esp_codec_dev_handle_t dev, bool rmnm, const CodecAudio::MicLink& link);
   bool start(uint32_t sample_rate) override;
   void stop() override { capturing_ = false; }
+  // A second reader of the capture (the wake word): while the tap is on, the mic task runs and
+  // calls `tap` with every chunk at CodecAudio::kRate, whether or not the app records. Set the
+  // callback once, before the tap is first turned on.
+  void set_tap(std::function<void(const int16_t*, size_t)> tap) { tap_ = std::move(tap); }
+  void set_tap_on(bool on);
 
  private:
   static void task(void* arg);
@@ -534,6 +540,23 @@ class CodecMic final : public hg::AudioIn {
   bool rmnm_ = false;
   int16_t* raw_ = nullptr;
   std::atomic<bool> capturing_{false};
+  std::function<void(const int16_t*, size_t)> tap_;
+  std::atomic<bool> tap_on_{false};
+};
+
+// The on-device wake word (port_wake.cpp): a microWakeWord model run with TensorFlow Lite Micro
+// on the CodecMic's tap. Only in builds with CONFIG_HG_WAKE_WORD; begin() fails in others.
+class EspWakeWord final : public hg::WakeWord {
+ public:
+  bool begin(CodecMic& mic);
+  void set_listening(bool on) override;
+  std::string phrase() const override;
+  void set_cutoff(uint8_t percent) override;
+  uint8_t cutoff() const override;
+
+ private:
+  struct Impl;
+  Impl* impl_ = nullptr;
 };
 
 class CodecSpeaker final : public hg::AudioOut {

@@ -14,6 +14,11 @@ dependencies:
   # ES8311 / ES7210 / ES7243E / AW88298 codecs on boards that use them
   espressif/esp_codec_dev: "~1.5"
   # M5Stack CoreS3: the GC0308 camera over the S3 DVP backend of esp32-camera.
+  # The on-device wake word (CONFIG_HG_WAKE_WORD): TensorFlow Lite Micro with esp-nn kernels.
+  espressif/esp-tflite-micro:
+    version: "~1.4.4"
+    rules:
+      - if: target in [esp32s3]
   espressif/esp32-camera:
     version: "2.1.8"
     rules:

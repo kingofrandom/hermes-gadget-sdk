@@ -75,6 +75,7 @@ hgp::Stc8Power g_stc8_power;
 hgp::I2sSpeaker g_speaker;
 hgp::CodecAudio g_codec;
 hgp::CodecMic g_codec_mic;
+hgp::EspWakeWord g_wake;  // CONFIG_HG_WAKE_WORD; begin() fails in other builds
 hgp::CodecSpeaker g_codec_speaker;
 hgp::OpusSpeakerDecoder g_opus;
 hgp::TouchInput g_touch;
@@ -370,6 +371,7 @@ void dispatch(hg::App& app, hgp::Event& ev) {
     case EventType::Mic:
       app.on_mic_samples(reinterpret_cast<const int16_t*>(ev.data), ev.len / sizeof(int16_t));
       break;
+    case EventType::WakeWord: app.on_wake_word(); break;
     case EventType::Console:
       ev.console->answer(app.console(std::string_view(text ? text : "", ev.len)));
       break;
@@ -581,6 +583,10 @@ extern "C" void app_main(void) {
     if (g_codec_speaker.begin(g_codec.out(), board.codec.stereo32, board.codec.speaker_pa ? board.codec.pa : -1)) hal.speaker = &g_codec_speaker;
     // Light-sleep boards power the DAC down while dozing, if the mics don't share it.
     if (board.light_sleep && g_codec.mic_link().switchable) g_codec_speaker.allow_power_down(g_codec.out_format());
+#if CONFIG_HG_WAKE_WORD
+    // The wake word listens through the codec microphone and needs PSRAM for its model.
+    if (hal.mic == &g_codec_mic && esp_psram_is_initialized() && g_wake.begin(g_codec_mic)) hal.wake = &g_wake;
+#endif
   }
   if (hal.speaker) hal.speaker_decoder = &g_opus;  // Opus replies when Hermes offers them
   const bool imu = peripherals_ready && board.imu.enabled && g_motion.begin(board.imu, i2c_bus);

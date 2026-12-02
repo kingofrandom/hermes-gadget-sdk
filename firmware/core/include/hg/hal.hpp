@@ -200,6 +200,22 @@ class Power {
 };
 
 // Everything except `system` and `transport` may be null when the board lacks it.
+// An on-device wake word: while the app lets it listen, the port runs the microphone into a
+// detector and calls App::on_wake_word() when it hears its phrase. The app turns listening off
+// before it records, plays or rings, so the detector never hears the gadget's own voice.
+class WakeWord {
+ public:
+  virtual ~WakeWord() = default;
+  // After a detection the port stops listening on its own; the app turns it on again.
+  virtual void set_listening(bool on) = 0;
+  // The phrase that wakes the gadget, as people say it ("Okay Nabu").
+  virtual std::string phrase() const = 0;
+  // The detection threshold in percent of the model's top score, 50-99; 0 restores the model's own.
+  // Lower wakes more easily, with more false wakes.
+  virtual void set_cutoff(uint8_t percent) { (void)percent; }
+  virtual uint8_t cutoff() const { return 0; }
+};
+
 struct Hal {
   System* system = nullptr;
   Transport* transport = nullptr;
@@ -211,6 +227,7 @@ struct Hal {
   Updater* updater = nullptr;
   Power* power = nullptr;
   Camera* camera = nullptr;  // optional; only camera-capable boards set it
+  WakeWord* wake = nullptr;  // optional; boards with an on-device wake word
 };
 
 }  // namespace hg

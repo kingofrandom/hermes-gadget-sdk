@@ -247,6 +247,11 @@ bool CodecMic::start(uint32_t sample_rate) {
   return true;
 }
 
+void CodecMic::set_tap_on(bool on) {
+  tap_on_ = on && static_cast<bool>(tap_);
+  if (tap_on_ && task_) xTaskNotifyGive(task_);
+}
+
 void CodecMic::task(void* arg) {
   auto* self = static_cast<CodecMic*>(arg);
   int16_t pcm[kMicChunk];
@@ -278,12 +283,15 @@ void CodecMic::task(void* arg) {
       if (mic->rmnm_) hg::ws185_mono(mic->raw_, chunk, kMicChunk);
       return true;
     }
-    void deliver(const int16_t* chunk) { events::post(EventType::Mic, chunk, kMicChunk * sizeof(int16_t)); }
+    void deliver(const int16_t* chunk) {
+      if (mic->capturing_.load()) events::post(EventType::Mic, chunk, kMicChunk * sizeof(int16_t));
+      if (mic->tap_on_.load()) mic->tap_(chunk, kMicChunk);
+    }
     void wait() { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)); }
     void pause() { vTaskDelay(pdMS_TO_TICKS(10)); }
   } ops{self};
   hg::MicPower power(self->link_.switchable);
-  for (;;) power.turn(self->capturing_.load(), ops, pcm);
+  for (;;) power.turn(self->capturing_.load() || self->tap_on_.load(), ops, pcm);
 }
 
 // --------------------------------------------------------------------------

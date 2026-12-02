@@ -5,6 +5,7 @@ set(HG_CORE_SOURCES
     src/app_camera.cpp
     src/app_power.cpp
     src/app_cues.cpp
+    src/app_wake.cpp
     src/app_perf.cpp
     src/app_phone.cpp
     src/app_timer.cpp

@@ -122,16 +122,16 @@ The expander bits follow Waveshare's demo code (`Audio_ES8311.cpp` drives EXIO8;
 
 | Sound | Means |
 |---|---|
-| Rising blip | The microphone is open: speak while holding the middle key |
+| Rising blip | The microphone is open: after the wake word, speak and stop; with the middle key, speak while holding it |
 | One lower blip | Released: the recording went to Hermes |
-| Low note | The press was too short; nothing was sent |
+| Low note | Nothing was sent: the press was too short, or no one spoke after the wake word |
 | Falling "uh-oh" (C5–G4) | Hermes can't be reached. At once for a middle-key press; after 3 minutes offline (twice), then every hour, never from 21:00 to 08:00 local time |
 | Rising three-note chime | Hermes is back, after an offline "uh-oh" |
 | Tick | The volume changed (steps of 10%, never below 10%) |
 
 The night-time rule needs the clock: the board syncs it over SNTP once on Wi-Fi, and `set timezone <POSIX TZ>` sets the local zone (for US Central, `set timezone CST6CDT,M3.2.0,M11.1.0`). Without a synced clock the offline "uh-oh" plays once per outage and doesn't repeat.
 
-There is no wake word: hold the middle key to talk. BOOT, at the board's edge, is CANCEL and stays reachable from the USB side of an enclosure; holding KEY2 and BOOT together for a second opens the settings menu, which has nothing to show on this board, so press BOOT again to leave it.
+Say the [wake word](#wake-word), "Okay Nabu" for now, or hold the middle key to talk. BOOT, at the board's edge, is CANCEL and stays reachable from the USB side of an enclosure; holding KEY2 and BOOT together for a second opens the settings menu, which has nothing to show on this board, so press BOOT again to leave it.
 
 **Pairing without a screen.** The pairing code can't be read off the board. Either run `hermes gadget pair` on the Hermes host, which lists the waiting device, or add the device id (from `status` on the [USB console](setup-board.md#manage-an-existing-gadget)) to `GADGET_ALLOWED_USERS`, keeping `unauthorized_dm_behavior: pair` ([pairing](hermes-integration.md#pairing)).
 
@@ -153,6 +153,25 @@ idf.py -B build-tailnet -p /dev/cu.usbmodem101 flash monitor
 
 The USB-C port is the S3's own USB Serial/JTAG, so flashing and the serial console (115200 baud) both use it. If the board doesn't enter download mode, hold BOOT while you plug it in.
 
+### Wake word
+
+The profile builds in an on-device wake word (`CONFIG_HG_WAKE_WORD`): a [microWakeWord](https://github.com/kahrendt/microWakeWord) model run with TensorFlow Lite Micro, listening through the board's microphones. The phrase is heard on the board itself; nothing reaches Hermes until it is. Then the rising blip plays, and the board records until the speaker stops talking (about a second of silence), as a tap does in tap mode. If no one speaks within six seconds, the low note plays and nothing is sent.
+
+It listens only while the gadget is online, approved and idle: not while it records, waits for Hermes, speaks, plays a sound or rings, and not for 0.8 s after its own sound stops, so it never wakes itself. The middle key still talks.
+
+The stock model is "Okay Nabu" (`main/wake_models/okay_nabu`, from the ESPHome model collection) until a custom phrase is trained; see `main/wake_models/README.md` to add one.
+
+| Setting | Values | Default |
+|---|---|---|
+| `wake_word` | `on` or `off` | `on` |
+| `wake_cutoff` | `0` (the model's own, 97 for Okay Nabu) or `50`..`99` | `0` |
+
+A lower `wake_cutoff` wakes more easily, and by mistake more often. Hermes can change both remotely: the board offers a `wake_word.set` action (`enabled`, `cutoff`; with no arguments it reports them), so asking Hermes from another chat to "make the kitchen gadget's wake word more sensitive" works. `status` shows `wake_word` with the phrase, whether it is on and listening, and the cutoff in use.
+
+How it runs: the microphone's 24 kHz chunks are resampled to 16 kHz (`drivers/resample_24k_16k.hpp`), turned into 40 log-mel features every 10 ms by TensorFlow's audio micro frontend with microWakeWord's training settings (`drivers/wake_detector.cpp`, the frontend vendored in `drivers/third_party/microfrontend`), and scored by the model every 30 ms; the phrase is heard when the mean of the last five scores reaches the cutoff. It uses about 38 KB of internal RAM (the model's arena) and a few milliseconds of one core every 30 ms.
+
+What was checked before a board ran it: the features match microWakeWord's training frontend (pymicro-features 2.0.2) exactly; and with the real model and TensorFlow Lite Micro on a PC, fed 24 kHz synthetic speech through the same resampler and detector, "Okay Nabu" was heard in five of six voices (the sixth, slow and low, peaked just under the cutoff), including under hiss and at a quarter of the level, and ordinary sentences and noise never woke it, except once at the cutoff on "okay, okay, I heard you" in 2.8 minutes of synthetic conversation. Real voices and a real room need a [physical test](hardware-validation.md#record-a-physical-test).
+
 ### First flash: what to check
 
 1. **Boot log:** `PCA9535 0x20 levels ready (high 0x0100 low 0x0000)`, `codecs: speaker ready, microphones ready`, and in `diag` an `i2c` list with `0x18` (ES8311), `0x20` (TCA9555) and `0x40` (ES7210).
@@ -161,6 +180,7 @@ The USB-C port is the S3's own USB Serial/JTAG, so flashing and the serial conso
 4. **Microphone:** once paired, hold the middle key and speak: the rising blip plays, and Hermes's transcript is right. The ES7210 runs in I2S standard mode with MIC1 + MIC2, as on the LCD-1.54. If the capture is silent or wrong, Waveshare's demo drives the ADC in TDM mode (4 slots), which is the first thing to try.
 5. **Offline cue:** unplug the router or stop the Hermes gateway for 3 minutes in the daytime: the "uh-oh" plays twice; on reconnecting, the chime plays.
 6. **Speaker level:** replies are clear at `set volume 70` with the speaker you fit; no hiss between replies. The amplifier stays enabled, so listen for idle hiss with the speaker in its enclosure.
+7. **Wake word:** the boot log shows `hg.wake: "Okay Nabu" ready` with the arena size, and `status` shows `"listening":true` once the gadget is online and idle. Say "Okay Nabu" from across the room: the rising blip plays and `hg.wake: wake word heard` is logged. If it misses you, try `set wake_cutoff 90`; if it wakes by itself, raise it toward 99.
 
 ## Waveshare ESP32-S3-Touch-LCD-1.83
 
@@ -1676,7 +1696,7 @@ How long a reconnect takes has not been measured on hardware for this firmware.
 
 ## Known limits of the reference firmware
 
-- Push-to-talk or tap with energy VAD. There is no wake word; the protocol leaves room for one (`audio.start.mode`).
+- Push-to-talk or tap with energy VAD. Boards built with `CONFIG_HG_WAKE_WORD` also listen for an on-device wake word, which starts a tap-mode recording ([the AUDIO-Board's wake word](#wake-word)).
 - Wi-Fi setup works over USB or a temporary password-protected network. A Bluetooth link for a phone app exists, but no board enables it yet: each board turns it on after it passes the [Bluetooth checks](hardware-validation.md#bluetooth). There is no phone app in this repository.
 - Firmware updates are authorized with the device key, but images aren't signed: the bootloader runs whatever a trusted Hermes installs. Secure Boot isn't enabled.
 - Keyboard entry is ASCII. Replies use the shared font (ASCII, Latin-1 and the Russian alphabet); the plugin folds other characters to what it draws.

@@ -51,6 +51,27 @@ if(HG_BUILD_TESTS)
   endif()
   add_test(NAME hg_audio_board_tests COMMAND hg_audio_board_tests)
 
+  # The wake word detector (drivers/wake_detector.cpp) with TensorFlow's audio micro frontend,
+  # vendored in drivers/third_party/microfrontend, and the 24 -> 16 kHz resampler.
+  set(HG_MICROFRONTEND_DIR drivers/third_party/microfrontend/tensorflow/lite/experimental/microfrontend/lib)
+  add_library(hg_microfrontend STATIC
+    ${HG_MICROFRONTEND_DIR}/fft.cc ${HG_MICROFRONTEND_DIR}/fft_util.cc ${HG_MICROFRONTEND_DIR}/filterbank.cc
+    ${HG_MICROFRONTEND_DIR}/filterbank_util.cc ${HG_MICROFRONTEND_DIR}/frontend.cc ${HG_MICROFRONTEND_DIR}/frontend_util.cc
+    ${HG_MICROFRONTEND_DIR}/kiss_fft_int16.cc ${HG_MICROFRONTEND_DIR}/log_lut.cc ${HG_MICROFRONTEND_DIR}/log_scale.cc
+    ${HG_MICROFRONTEND_DIR}/log_scale_util.cc ${HG_MICROFRONTEND_DIR}/noise_reduction.cc
+    ${HG_MICROFRONTEND_DIR}/noise_reduction_util.cc ${HG_MICROFRONTEND_DIR}/pcan_gain_control.cc
+    ${HG_MICROFRONTEND_DIR}/pcan_gain_control_util.cc ${HG_MICROFRONTEND_DIR}/window.cc ${HG_MICROFRONTEND_DIR}/window_util.cc)
+  target_include_directories(hg_microfrontend PUBLIC drivers/third_party/microfrontend
+                             PRIVATE drivers/third_party/microfrontend/kissfft)
+  add_executable(hg_wake_tests tests/main.cpp tests/test_wake.cpp drivers/wake_detector.cpp)
+  target_include_directories(hg_wake_tests PRIVATE drivers tests)
+  target_link_libraries(hg_wake_tests PRIVATE hg_microfrontend)
+  if(MSVC)
+    target_compile_options(hg_wake_tests PRIVATE /utf-8)
+    target_compile_definitions(hg_wake_tests PRIVATE _USE_MATH_DEFINES)
+  endif()
+  add_test(NAME hg_wake_tests COMMAND hg_wake_tests)
+
   # The CJK font's tests, against a core built with it (docs/cjk.md), whatever HG_CJK_FONT says.
   hg_core_library(hg_core_cjk ON)
   add_executable(hg_cjk_tests tests/main.cpp tests/test_cjk.cpp)

@@ -148,6 +148,11 @@ class App {
   void on_transport_closed(std::string_view reason);
   // `touch`: the press comes from the touchscreen (TouchGestures), not a key.
   void on_button(Button button, bool pressed, bool touch = false);
+  // The port's wake word detector heard its phrase (Hal::wake). Starts a hands-free
+  // recording, as a TALK tap does in tap mode, when the gadget could listen.
+  void on_wake_word();
+  // Whether the app lets the wake word detector listen now (Hal::wake).
+  bool wake_listening() const { return wake_listening_; }
   // Two presses of the TALK key (BOOT on most boards) this close together, start to start,
   // go home: the second press cancels what the first started, closes what is open and asks
   // Hermes for the default profile (the `double_home` setting). The first press acts at once.
@@ -740,6 +745,15 @@ class App {
   void cues_tick();
   bool quiet_hours() const;
   void step_volume(int dir);  // DeviceProfile::volume_keys: +1 up, -1 down, by kVolumeStep
+  // Hal::wake (app_wake.cpp): the `wake_word` and `wake_cutoff` settings, and when to listen.
+  void wake_tick();
+  bool wake_wanted() const;
+  void wake_actions();
+  bool wake_enabled_ = true;      // the `wake_word` setting
+  uint8_t wake_cutoff_ = 0;       // the `wake_cutoff` setting: 0 = the model's own
+  bool wake_listening_ = false;   // what the detector was last told
+  uint32_t wake_quiet_until_ = 0; // after the gadget's own sound stops, a moment before listening
+  bool wake_was_quiet_ = true;    // the speaker was quiet at the last tick
   bool offline_tracking_ = false;  // can't talk to Hermes since offline_since_
   bool offline_cued_ = false;      // an offline cue played this outage: say when it ends
   uint32_t offline_next_cue_ = 0;

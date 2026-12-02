@@ -430,3 +430,17 @@ Apache License 2.0, cross-checked against xiaozhi-esp32's sensecap-watcher
 board,
 https://github.com/78/xiaozhi-esp32/tree/aaf1eb7798cabee87a0c6a0649aabf4d17e9e383/main/boards/sensecap-watcher,
 MIT License. Only these hardware facts are used. No vendor source is copied.
+
+The TensorFlow audio micro frontend in
+firmware/drivers/third_party/microfrontend/tensorflow/ is Copyright The
+TensorFlow Authors, licensed under the Apache License 2.0
+(LICENSES/Apache-2.0.txt). KISS FFT in
+firmware/drivers/third_party/microfrontend/kissfft/ is Copyright (c) 2003-2010
+Mark Borgerding, licensed under the BSD 3-Clause license
+(LICENSES/kissfft-BSD-3-Clause.txt). Both are copied unmodified from the
+pymicro-features 2.0.2 source distribution.
+
+The "Okay Nabu" wake word model in firmware/esp32/main/wake_models/
+(okay_nabu.tflite and okay_nabu.json) is from the ESPHome micro_wake_word
+Model Collection, Copyright 2024-2026 Open Home Foundation, licensed under the
+Apache License 2.0, unmodified. Its NOTICE file is in the same directory.

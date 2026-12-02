@@ -11160,3 +11160,147 @@ TEST("volume keys: UP and DOWN step the volume by ten, save it, tick, and never 
   CHECK_EQ(r.fake.volume, 10);
   CHECK(r.fake.kv["volume"] == "10");
 }
+
+// ---- On-device wake word (Hal::wake) ----
+namespace {
+struct FakeWake : hg::WakeWord {
+  bool listening = false;
+  int changes = 0;
+  uint8_t cut = 0;
+  void set_listening(bool on) override {
+    listening = on;
+    ++changes;
+  }
+  std::string phrase() const override { return "Okay Nabu"; }
+  void set_cutoff(uint8_t percent) override { cut = percent; }
+  uint8_t cutoff() const override { return cut ? cut : 97; }
+};
+struct WakeRig : ScreenlessRig {
+  FakeWake wake;
+  WakeRig() { hal.wake = &wake; }
+};
+}  // namespace
+
+TEST("wake word: listens only while idle and online, and the phrase starts a hands-free recording") {
+  WakeRig r;
+  r.app.begin();
+  r.advance(100);
+  CHECK(!r.wake.listening);  // not connected yet
+  r.app.on_network(true, "test-wifi");
+  r.advance(1000);
+  r.app.on_transport_open();
+  r.server(R"({"type":"challenge","nonce":"bm9uY2U=","enrolled":false})");
+  r.server(R"({"type":"welcome","session":"s1","heartbeat_s":20,"paired":true})");
+  r.advance(20);
+  CHECK(r.wake.listening);
+  CHECK(r.app.wake_listening());
+  r.app.on_wake_word();
+  CHECK(!r.wake.listening);  // the detector lets go of the microphone first
+  CHECK(r.fake.mic_on);
+  const Value* start = r.fake.last("audio.start");
+  CHECK(start && (*start)["mode"].as_string() == "tap");
+  r.advance(20);
+  CHECK(!r.wake.listening);  // never while recording
+}
+
+TEST("wake word: a phrase heard while the gadget can't listen is ignored") {
+  WakeRig r;
+  r.bring_online(false);  // online but not approved
+  r.advance(20);
+  CHECK(!r.wake.listening);
+  r.app.on_wake_word();
+  CHECK(!r.fake.mic_on);
+}
+
+TEST("wake word: off while the speaker plays, back a moment after it stops") {
+  WakeRig r;
+  r.bring_online(true);
+  r.advance(20);
+  CHECK(r.wake.listening);
+  r.fake.spk_draining = true;  // a reply or a cue playing out
+  r.advance(20);
+  CHECK(!r.wake.listening);
+  r.fake.spk_draining = false;
+  r.advance(500);
+  CHECK(!r.wake.listening);  // the room still echoes it
+  r.advance(500);
+  CHECK(r.wake.listening);
+}
+
+TEST("wake word: a hands-free recording nobody speaks into ends with the low note") {
+  WakeRig r;
+  r.bring_online(true);
+  r.advance(20);
+  r.app.on_wake_word();
+  const size_t after_listen = r.fake.spk_samples;
+  std::vector<int16_t> quiet(320, 0);
+  for (int i = 0; i < 400 && r.fake.mic_on; ++i) {  // up to 8 s of silence, 20 ms at a time
+    r.app.on_mic_samples(quiet.data(), quiet.size());
+    r.advance(20);
+  }
+  CHECK(!r.fake.mic_on);
+  CHECK(r.fake.last("audio.cancel") != nullptr);
+  CHECK(r.fake.spk_samples > after_listen);
+}
+
+TEST("wake word: settings turn it off and set the cutoff; the console checks both") {
+  WakeRig r;
+  r.bring_online(true);
+  r.advance(20);
+  CHECK(r.wake.listening);
+  CHECK(r.app.console("set wake_word off") == "@ok wake_word");
+  r.advance(20);
+  CHECK(!r.wake.listening);
+  CHECK(r.app.console("set wake_word maybe").rfind("@error", 0) == 0);
+  CHECK(r.app.console("set wake_cutoff 40").rfind("@error", 0) == 0);
+  CHECK(r.app.console("set wake_cutoff 90") == "@ok wake_cutoff");
+  CHECK_EQ(r.wake.cut, 90);
+  CHECK(r.app.console("set wake_cutoff 0") == "@ok wake_cutoff");
+  CHECK_EQ(r.wake.cut, 0);
+  CHECK(r.app.console("set wake_word on") == "@ok wake_word");
+  r.advance(20);
+  CHECK(r.wake.listening);
+  const std::string status = r.app.status_json();
+  CHECK(status.find("\"wake_word\":{\"phrase\":\"Okay Nabu\"") != std::string::npos);
+}
+
+TEST("wake word: boards without a detector have no wake settings or action") {
+  ScreenlessRig r;
+  r.bring_online(true);
+  CHECK(r.app.console("set wake_word on").rfind("@error", 0) == 0);
+  const Value* hello = r.fake.last("hello");
+  bool has = false;
+  for (const auto& a : (*hello)["actions"].elements()) has |= a["name"].as_string() == "wake_word.set";
+  CHECK(!has);
+}
+
+TEST("wake word: Hermes can tune it remotely with the wake_word.set action") {
+  WakeRig r;
+  r.bring_online(true);
+  r.advance(20);
+  r.server(R"({"type":"action","id":"w1","name":"wake_word.set","args":{"cutoff":92}})");
+  const Value* res = r.fake.last("action.result");
+  CHECK(res && (*res)["ok"].as_bool());
+  CHECK_EQ((*res)["result"]["cutoff"].as_int(), 92);
+  CHECK((*res)["result"]["phrase"].as_string() == "Okay Nabu");
+  r.server(R"({"type":"action","id":"w2","name":"wake_word.set","args":{"enabled":false}})");
+  r.advance(20);
+  CHECK(!r.wake.listening);
+  r.server(R"({"type":"action","id":"w3","name":"wake_word.set","args":{"cutoff":30}})");
+  res = r.fake.last("action.result");
+  CHECK(res && !(*res)["ok"].as_bool());
+}
+
+TEST("wake word: after an ignored detection the detector is started again") {
+  WakeRig r;
+  r.bring_online(true);
+  r.advance(20);
+  CHECK(r.wake.listening);
+  r.wake.listening = false;  // the port stops itself when it hears the phrase
+  r.app.console("set wake_word off");
+  r.app.on_wake_word();      // arrives after the setting changed: ignored
+  CHECK(!r.fake.mic_on);
+  r.app.console("set wake_word on");
+  r.advance(20);
+  CHECK(r.wake.listening);   // re-armed, not left believing it still listens
+}
