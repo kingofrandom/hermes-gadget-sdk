@@ -39,11 +39,10 @@ if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32p4")
 endif()
 # The on-device wake word (CONFIG_HG_WAKE_WORD): the detector, TensorFlow's audio micro frontend
 # (components/microfrontend), TensorFlow Lite Micro, and the model named by
-# CONFIG_HG_WAKE_WORD_MODEL in wake_models/, embedded as wake_model.tflite. Its microWakeWord
-# manifest gives the phrase, cutoff, window and arena size, written to wake_model_config.h.
+# CONFIG_HG_WAKE_WORD_MODEL in wake_models/, compiled in from the generated wake_model_data.h. Its
+# microWakeWord manifest gives the phrase, cutoff, window and arena size, written to wake_model_config.h.
 set(HG_WAKE_SOURCES)
 set(HG_WAKE_REQUIRES)
-set(HG_WAKE_EMBED)
 if(CONFIG_HG_WAKE_WORD)
     list(APPEND HG_WAKE_SOURCES "../../drivers/wake_detector.cpp")
     list(APPEND HG_WAKE_REQUIRES esp-tflite-micro)
@@ -72,7 +71,17 @@ if(CONFIG_HG_WAKE_WORD)
     if(HG_WAKE_CUTOFF GREATER 99)
         set(HG_WAKE_CUTOFF 99)
     endif()
-    configure_file("${_hg_model}.tflite" "${CMAKE_CURRENT_BINARY_DIR}/wake_model.tflite" COPYONLY)
+    # The model as a byte array in a generated header, as wifi_setup.html is: PlatformIO
+    # miscomputes the path of an EMBED_FILES file that lives in the build directory.
+    file(READ "${_hg_model}.tflite" _hg_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _hg_bytes "${_hg_hex}")
+    string(REGEX REPLACE "((0x[0-9a-f][0-9a-f],){24})" "\\1\n" _hg_bytes "${_hg_bytes}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/wake_model_data.h.tmp"
+        "// Generated from wake_models/${CONFIG_HG_WAKE_WORD_MODEL}.tflite by main/CMakeLists.txt.\n"
+        "#pragma once\n#include <cstdint>\n"
+        "alignas(16) static const uint8_t kWakeModelData[] = {\n${_hg_bytes}\n};\n")
+    configure_file("${CMAKE_CURRENT_BINARY_DIR}/wake_model_data.h.tmp" "${CMAKE_CURRENT_BINARY_DIR}/wake_model_data.h" COPYONLY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_hg_model}.tflite" "${_hg_model}.json")
     # The phrase has spaces and quotes, which don't survive a -D on the compiler's command line.
     string(REPLACE "\\" "\\\\" _hg_phrase_c "${HG_WAKE_PHRASE}")
     string(REPLACE "\"" "\\\"" _hg_phrase_c "${_hg_phrase_c}")
@@ -84,7 +93,6 @@ if(CONFIG_HG_WAKE_WORD)
         "#define HG_WAKE_WINDOW ${HG_WAKE_WINDOW}\n"
         "#define HG_WAKE_ARENA ${HG_WAKE_ARENA}\n")
     configure_file("${CMAKE_CURRENT_BINARY_DIR}/wake_model_config.h.tmp" "${CMAKE_CURRENT_BINARY_DIR}/wake_model_config.h" COPYONLY)
-    list(APPEND HG_WAKE_EMBED "${CMAKE_CURRENT_BINARY_DIR}/wake_model.tflite")
     message(STATUS "Wake word: \"${HG_WAKE_PHRASE}\" (${CONFIG_HG_WAKE_WORD_MODEL}, cutoff ${HG_WAKE_CUTOFF}%, window ${HG_WAKE_WINDOW})")
 endif()
 idf_component_register(
@@ -135,7 +143,6 @@ idf_component_register(
         "port_wake.cpp"
         ${HG_WAKE_SOURCES}
     INCLUDE_DIRS "." "../../drivers" "${CMAKE_CURRENT_BINARY_DIR}"
-    EMBED_FILES ${HG_WAKE_EMBED}
     REQUIRES core
     # "driver" pulls in GPIO, I2S, LEDC and SPI on every ESP-IDF 5.x release.
     # ESP-IDF 6.x dropped I2S, LEDC and the DAC from that catch-all, so name them

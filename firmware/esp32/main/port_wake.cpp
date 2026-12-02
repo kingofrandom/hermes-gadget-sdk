@@ -27,9 +27,7 @@
 #include "wake_detector.hpp"
 #include "wake_model_config.h"  // generated: HG_WAKE_PHRASE, _CUTOFF, _WINDOW, _ARENA
 
-// The model, embedded by CMakeLists.txt as wake_model.tflite whatever its source name.
-extern const uint8_t kWakeModelStart[] asm("_binary_wake_model_tflite_start");
-extern const uint8_t kWakeModelEnd[] asm("_binary_wake_model_tflite_end");
+#include "wake_model_data.h"  // generated: kWakeModelData, the model named by CONFIG_HG_WAKE_WORD_MODEL
 
 namespace hgp {
 namespace {
@@ -124,8 +122,8 @@ bool EspWakeWord::begin(CodecMic& mic) {
   auto* m = new (std::nothrow) Impl;
   if (!m) return false;
   m->mic = &mic;
-  // The flatbuffer wants an aligned copy; the embedded file's alignment isn't guaranteed.
-  const size_t model_size = static_cast<size_t>(kWakeModelEnd - kWakeModelStart);
+  // A copy in PSRAM: reads from there are cheaper than from flash on every inference.
+  const size_t model_size = sizeof(kWakeModelData);
   m->model_copy = static_cast<uint8_t*>(heap_caps_aligned_alloc(16, model_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   const size_t arena_size = static_cast<size_t>(HG_WAKE_ARENA) + kArenaMargin;
   // Internal RAM first: the model reads its arena on every inference.
@@ -136,7 +134,7 @@ bool EspWakeWord::begin(CodecMic& mic) {
     ESP_LOGE(TAG, "no memory for the wake word");
     return false;  // leaks the parts: a boot-time failure, and the board runs on without it
   }
-  std::memcpy(m->model_copy, kWakeModelStart, model_size);
+  std::memcpy(m->model_copy, kWakeModelData, model_size);
   const tflite::Model* model = tflite::GetModel(m->model_copy);
   if (model->version() != TFLITE_SCHEMA_VERSION || !m->add_ops()) {
     ESP_LOGE(TAG, "the wake word model can't run here (schema %u)", static_cast<unsigned>(model->version()));
